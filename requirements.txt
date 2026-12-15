@@ -3,7 +3,7 @@ homeassistant==2026.11.1
 pip>=26.3.1
 ruff==0.17.7
 mypy==2.4.1
-aula==1.27.0
+aula==1.28.1
 # Must match the Home Assistant version pinned above. It also pins pytest.
 pytest-homeassistant==2026.11.1
 # CI runs with --cov; the old test plugin pulled this in, the new one does not.
