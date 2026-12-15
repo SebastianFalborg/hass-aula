@@ -1,8 +1,8 @@
 # Aula Python Package API Reference
 
-> **Package:** `aula==1.27.0`
+> **Package:** `aula==1.28.1`
 > **Source:** `../aula` (relative to this repo)
-> **Last updated:** 2026-12-07
+> **Last updated:** 2026-12-15
 
 ---
 
@@ -116,7 +116,7 @@ reports that up front via `PresenceConfiguration.can_edit(PresenceModule.REPORT_
 | Method | Signature | Description |
 |--------|-----------|-------------|
 | `get_message_threads` | `async get_message_threads(filter_on: str \| None = None) -> list[MessageThread]` | Fetch first page of message threads, sorted by date descending |
-| `get_messages_for_thread` | `async get_messages_for_thread(thread_id: str, limit: int = 5) -> list[Message]` | Fetch latest messages for a specific thread |
+| `get_messages_for_thread` | `async get_messages_for_thread(thread_id: str, limit: int = 5) -> list[Message]` | Fetch latest messages for a specific thread. Since 1.28.0 `limit` only caps the returned list; it is no longer sent to Aula |
 | `get_message_folders` | `async get_message_folders(include_deleted: bool = False) -> list[MessageFolder]` | Fetch message folders |
 | `get_common_inboxes` | `async get_common_inboxes(institution_profile_ids: list[int] \| None = None) -> list[dict]` | Fetch common inboxes |
 | `get_threads_in_bundle` | `async get_threads_in_bundle(bundle_id: int) -> list[MessageThread]` | Fetch threads in a bundle |
@@ -150,7 +150,7 @@ make Aula reject the request.
 | `get_calendar_events_by_child` | `async get_calendar_events_by_child(child_ids: list[int], start: datetime, end: datetime) -> dict[int, list[CalendarEvent]]` | One request for every child; an event shared by several children is listed under each. Booked parent meetings show at their booked slot (one extra request per child, only when the range has a meeting; a non-auth failure keeps the calendar row). Timezone-aware bounds, else `ValueError` (1.17.0) |
 | `get_meeting_bookings` | `async get_meeting_bookings(child_id: int, start: datetime, end: datetime) -> list[MeetingBooking]` | A child's booked parent meetings overlapping `[start, end)`, with the booked slot's real times (1.13.0) |
 | `get_calendar_event` | `async get_calendar_event(event_id: int, occurrence_datetime: str \| None = None) -> dict \| None` | Fetch a single calendar event by ID |
-| `get_important_dates` | `async get_important_dates(limit: int = 10, include_today: bool = True) -> list[dict]` | Fetch upcoming important dates |
+| `get_important_dates` | `async get_important_dates(limit: int = 10, start: datetime \| None = None) -> list[dict]` | Fetch the important dates from `start` on, now (Europe/Copenhagen) by default. Until 1.28.0 the second parameter was `include_today: bool = True` |
 | `get_birthday_events` | `async get_birthday_events(institution_codes: list[str], start: str, end: str) -> list[dict]` | Fetch birthday events for institutions |
 | `get_birthday_events_for_group` | `async get_birthday_events_for_group(group_id: int, start: str, end: str) -> list[dict]` | Fetch birthday events for a group |
 | `get_event_types` | `async get_event_types(institution_codes: list[str] \| None = None) -> list[dict]` | Fetch event types |
@@ -1468,7 +1468,8 @@ MitIDAuthError                   — Base for MitID auth failures
 │   ├── TokenServerUnavailableError — Token server answered 408, 5xx or a redirect (1.24.0)
 │   └── RateLimitedError         — Token server answered 429 (1.24.0)
 ├── SAMLError                    — SAML protocol errors
-│   └── SecurityCheckError       — STIL's bot-defence gate blocked the login
+│   ├── SecurityCheckError       — STIL's bot-defence gate blocked the login
+│   └── PrivateOrganisationError — UniLogin refused a MitID tied to a private organisation (1.28.0)
 └── OAuthError                   — OAuth flow failures
 ```
 
@@ -1485,6 +1486,13 @@ this client. Its message names the likely cause (a non-Danish IP address).
 `authenticate()` catches it and re-raises `RuntimeError(str(err))` **without**
 the `"MitID authentication failed: "` prefix the other MitID errors get, so
 callers reading `__cause__` see `SecurityCheckError` there.
+
+`PrivateOrganisationError` is **new in 1.28.0**, also exported from `aula.auth`: UniLogin
+refused the regular MitID login because the MitID is tied to a private organisation. Log in
+with `private_organisation=True` instead. Before 1.28.0 this was a plain `SAMLError` with a
+different message, so catch the class instead of matching the text. 1.28.0 only recognised
+the refusal in `.kc-feedback-text`; since 1.28.1 it is also read from `.alert-text`, which
+the live broker page uses.
 
 ### Widget Exceptions (`aula.widgets`)
 
@@ -1734,8 +1742,12 @@ async def authenticate(
     on_otp_code: Callable[[str], None] | None = None,
     on_qr_done: Callable[[], None] | None = None,
     allow_login: bool = True,
+    private_organisation: bool = False,  # 1.28.0
 ) -> dict[str, Any]
 ```
+
+With `private_organisation=True` (1.28.0) the login goes through "MitID for privat
+organisation", which UniLogin requires for a MitID that is tied to a private organisation.
 
 With `allow_login=False` (1.24.0) it raises `AulaLoginRequiredError` before any MitID request
 when the stored tokens cannot be used or refreshed. A 429 from the token server raises
@@ -1787,7 +1799,8 @@ Convenience wrapper combining `authenticate()` + `create_client()`. Exported fro
 since 1.24.0; before, import it from `aula.auth_flow`. When `create_client()`
 raises `AulaAuthenticationError`, it retries once with `force_login=True`. Since
 1.20.0 it also takes `force_login: bool = False` to log in through MitID even when
-the cached session still works.
+the cached session still works. Since 1.28.0 it takes `private_organisation: bool = False`
+and passes it to `authenticate()`.
 
 ### MitIDAuthClient
 
@@ -1805,6 +1818,7 @@ class MitIDAuthClient:
         on_token_digits: Callable | None = None,
         on_password: Callable | None = None,
         on_otp_code: Callable[[str], None] | None = None,
+        private_organisation: bool = False,  # 1.28.0, selects the "nemlogin3_privat" IdP
     ) -> None: ...
 
     async def authenticate(self) -> dict[str, Any]:
@@ -1851,9 +1865,10 @@ Supports `async with` context manager.
 5. SAML broker processing. Since 1.17.0 the UniLogin `post-broker-login` form's
    hidden role field `selected-aktoer` is posted as `KONTAKT` (guardian), so
    users with several roles (a parent with rights at a school) are not refused
-   with status 400; a confirmation page is submitted; and the `SAMLError` says
-   when the identity is linked to a private organisation, or quotes the page's
-   message otherwise
+   with status 400; a confirmation page is submitted (since 1.28.0 also the one
+   that has only a Next button); and a refusal raises `PrivateOrganisationError`
+   (1.28.0) when the identity is linked to a private organisation, or a
+   `SAMLError` quoting the page's message otherwise
 6. Complete Aula login
 7. Exchange OAuth code for tokens
 
